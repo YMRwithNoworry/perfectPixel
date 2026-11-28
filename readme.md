@@ -88,10 +88,34 @@ The grid size is automatically detected, and the image is refined.
 
 Try integrate it into your own projects!
 
+## Transparent Sprite Sheets and 16×16 Textures
+
+Transparent RGBA sprite sheets can be split automatically at transparent gaps. Each detected sprite is cropped to its visible bounds, pixel-refined, then centered without distortion on a transparent 16×16 canvas. Tiny isolated components are ignored by default.
+
+Install the optional PNG file support and run the command-line exporter:
+
+```bash
+pip install "perfect-pixel[images]"
+perfect-pixel-sprites spritesheet.png output_sprites --size 16
+```
+
+The output directory contains numbered transparent PNG textures such as `sprite_01.png`. For Python workflows, pass an RGBA NumPy array to `process_sprite_sheet`:
+
+```python
+from PIL import Image
+import numpy as np
+from perfect_pixel import process_sprite_sheet
+
+sheet = np.asarray(Image.open("spritesheet.png").convert("RGBA"))
+textures = process_sprite_sheet(sheet, target_size=16)
+```
+
+The returned value is a top-to-bottom, left-to-right list of `uint8` RGBA arrays. Use `alpha_threshold` to ignore faint alpha fringes and `min_component_area` to filter stray pixels.
+
 ## API Reference
 | Args | Description | 
 | :--- | :--- |
-| **image** | `RGB Image (H * W * 3)` |
+| **image** | `RGB or RGBA Image (H * W * 3 or H * W * 4)` |
 | **sample_method** | `"center", "median" or "majority"` |
 | **grid_size** | `Manually set grid size (grid_w, grid_h) to override auto-detection` |
 | **min_size** | `Minimum pixel size to consider valid` |

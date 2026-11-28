@@ -15,4 +15,11 @@ except ImportError:
     _get_perfect_pixel_opencv = None
     get_perfect_pixel = _get_perfect_pixel_numpy
 
-__all__ = ["get_perfect_pixel"]
+__all__ = ["get_perfect_pixel", "process_sprite_sheet"]
+
+
+def __getattr__(name):
+    if name == "process_sprite_sheet":
+        from .sprite_sheet import process_sprite_sheet
+        return process_sprite_sheet
+    raise AttributeError("module {!r} has no attribute {!r}".format(__name__, name))

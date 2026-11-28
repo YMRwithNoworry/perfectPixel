@@ -4,8 +4,8 @@
 
 - `src/perfect_pixel/` contains the installable package and its OpenCV and NumPy implementations.
 - `integrations/comfyui/` contains the ComfyUI node adapter and its usage guide.
+- `tests/` contains the standard-library unit tests.
 - `assets/` stores documentation figures. `images/` contains sample inputs. `example.py` demonstrates the image-refinement workflow.
-- There is currently no dedicated test directory.
 
 ## Build, Test & Development
 
@@ -13,8 +13,9 @@
 - `py -m pip install -e ".[opencv]"` installs the editable package with the optional OpenCV backend.
 - `py example.py` runs the sample workflow, displays diagnostic plots, and writes output images. The example also requires OpenCV and Matplotlib.
 - `py -m build` builds distribution artifacts when the `build` package is installed.
+- `py -m unittest discover -s tests` runs the automated test suite.
 
-No automated test command is configured. For algorithm changes, run the example on representative RGB images and verify the returned dimensions and image shape. If both backends are affected, check each implementation.
+For algorithm changes, run the tests and example on representative RGB images and verify the returned dimensions and image shape. If both backends are affected, check each implementation.
 
 ## Coding Style
 

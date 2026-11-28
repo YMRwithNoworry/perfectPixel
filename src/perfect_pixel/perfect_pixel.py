@@ -249,7 +249,7 @@ def refine_grids(image, grid_x, grid_y, refine_intensity=0.25):
     return x_coords, y_coords
 
 def estimate_grid_fft(gray, peak_width=6):
-    """Return (grid_w, grid_h) or None."""
+    """Return a grid-size pair, or (None, None) when no grid is detected."""
     H, W = gray.shape
 
     mag = compute_fft_magnitude(gray)
@@ -368,7 +368,7 @@ def grid_layout(image, x_coords, y_coords, scale_x, scale_y):
 def get_perfect_pixel(image, sample_method="center", grid_size = None, min_size = 4.0, peak_width = 6, refine_intensity = 0.25, fix_square = True, debug=False):
     """
     Args:
-        image: RGB Image (H * W * 3)
+        image: RGB or RGBA Image (H * W * 3 or H * W * 4)
         sample_method: "majority", "center", or "median"
         grid_size: Manually set grid size (grid_w, grid_h) to override auto-detection
         min_size: Minimum pixel size to consider valid
@@ -381,18 +381,19 @@ def get_perfect_pixel(image, sample_method="center", grid_size = None, min_size 
         refined_w, refined_h, scaled_image
     """
     H, W = image.shape[:2]
+    grid_image = image[..., :3] if image.ndim == 3 and image.shape[2] == 4 else image
     if grid_size is not None:
         # use provided grid size
         scale_col, scale_row = grid_size
     else:
-        scale_col, scale_row = detect_grid_scale(image, peak_width=peak_width, max_ratio=1.5, min_size=min_size)
+        scale_col, scale_row = detect_grid_scale(grid_image, peak_width=peak_width, max_ratio=1.5, min_size=min_size)
         if scale_col is None or scale_row is None:
             print("Failed to estimate grid size.")
             return None, None, image
 
     size_x = int(round(scale_col))
     size_y = int(round(scale_row))
-    x_coords, y_coords = refine_grids(image, size_x, size_y, refine_intensity)
+    x_coords, y_coords = refine_grids(grid_image, size_x, size_y, refine_intensity)
 
     refined_size_x = len(x_coords) - 1
     refined_size_y = len(y_coords) - 1
