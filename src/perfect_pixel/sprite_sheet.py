@@ -2,7 +2,7 @@
 
 import argparse
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -23,8 +23,12 @@ def _as_uint8_rgba(image: np.ndarray) -> np.ndarray:
     return np.clip(np.rint(image), 0, 255).astype(np.uint8)
 
 
-def _component_bounds(mask: np.ndarray, min_area: int) -> List[Tuple[int, int, int, int]]:
-    """Label 4-connected foreground runs and return their tight bounding boxes."""
+def _component_records(mask: np.ndarray, min_area: int) -> List[Tuple[int, int, int, int, int]]:
+    """Label 4-connected foreground runs and return bounds plus pixel areas."""
+    mask = np.asarray(mask, dtype=bool)
+    if mask.ndim != 2:
+        raise ValueError("mask must be a two-dimensional array")
+
     parents: List[int] = []
 
     def find(label: int) -> int:
@@ -75,7 +79,7 @@ def _component_bounds(mask: np.ndarray, min_area: int) -> List[Tuple[int, int, i
 
         previous_runs = current_runs
 
-    bounds = {}
+    bounds: Dict[int, List[int]] = {}
     for y, start, end, label in all_runs:
         root = find(label)
         if root not in bounds:
@@ -88,13 +92,124 @@ def _component_bounds(mask: np.ndarray, min_area: int) -> List[Tuple[int, int, i
             box[3] = max(box[3], end)
             box[4] += end - start
 
-    boxes = [
-        (box[0], box[1], box[2], box[3])
+    records = [
+        (box[0], box[1], box[2], box[3], box[4])
         for box in bounds.values()
         if box[4] >= min_area
     ]
-    boxes.sort(key=lambda box: (box[0], box[2]))
-    return boxes
+    records.sort(key=lambda record: (record[0], record[2]))
+    return records
+
+
+def _component_bounds(mask: np.ndarray, min_area: int) -> List[Tuple[int, int, int, int]]:
+    """Label 4-connected foreground runs and return their tight bounding boxes."""
+    return [record[:4] for record in _component_records(mask, min_area)]
+
+
+def _box_gap(first: Tuple[int, int, int, int], second: Tuple[int, int, int, int]) -> float:
+    """Return the Euclidean gap between two half-open bounding boxes."""
+    first_top, first_bottom, first_left, first_right = first
+    second_top, second_bottom, second_left, second_right = second
+    horizontal = max(first_left - second_right, second_left - first_right, 0)
+    vertical = max(first_top - second_bottom, second_top - first_bottom, 0)
+    return float(np.hypot(horizontal, vertical))
+
+
+def _reading_order(boxes: List[Tuple[int, int, int, int]]) -> List[Tuple[int, int, int, int]]:
+    """Sort boxes by visual rows, then from left to right within each row."""
+    if len(boxes) < 2:
+        return list(boxes)
+
+    heights = np.asarray([box[1] - box[0] for box in boxes], dtype=np.float32)
+    row_tolerance = max(2.0, float(np.median(heights)) * 0.5)
+    rows: List[Dict[str, object]] = []
+
+    for box in sorted(boxes, key=lambda item: (item[0], item[2])):
+        center_y = (box[0] + box[1]) * 0.5
+        candidates = [
+            (abs(center_y - float(row["center"])), index)
+            for index, row in enumerate(rows)
+            if abs(center_y - float(row["center"])) <= row_tolerance
+        ]
+        if candidates:
+            _, row_index = min(candidates)
+            row = rows[row_index]
+            row_boxes = row["boxes"]
+            assert isinstance(row_boxes, list)
+            row_boxes.append(box)
+            row["center"] = float(np.mean([(item[0] + item[1]) * 0.5 for item in row_boxes]))
+        else:
+            rows.append({"center": center_y, "boxes": [box]})
+
+    rows.sort(key=lambda row: float(row["center"]))
+    ordered: List[Tuple[int, int, int, int]] = []
+    for row in rows:
+        row_boxes = row["boxes"]
+        assert isinstance(row_boxes, list)
+        ordered.extend(sorted(row_boxes, key=lambda item: item[2]))
+    return ordered
+
+
+def _group_component_bounds(
+    mask: np.ndarray,
+    min_area: int,
+    area_gap_ratio: float = 3.0,
+    attach_gap_ratio: float = 0.5,
+) -> List[Tuple[int, int, int, int]]:
+    """Merge detached accents into nearby large sprite components.
+
+    Transparent sprite sheets often contain horns, sparks, or particles that do
+    not touch the sprite body. A clear area gap between large body components
+    and smaller accents lets us identify the bodies without assuming a fixed
+    sheet grid. Each accent is assigned to its nearest body when it is close
+    enough to plausibly belong to that body. Unassigned accents are ignored.
+    """
+    records = _component_records(mask, min_area)
+    if not records:
+        return []
+
+    areas = sorted((record[4] for record in records), reverse=True)
+    core_area_threshold: Optional[int] = None
+    for index in range(len(areas) - 1):
+        larger = areas[index]
+        smaller = areas[index + 1]
+        if smaller > 0 and larger / smaller >= area_gap_ratio:
+            core_area_threshold = larger
+            break
+
+    if core_area_threshold is None:
+        return _reading_order([record[:4] for record in records])
+
+    core_records = [record for record in records if record[4] >= core_area_threshold]
+    if not core_records:
+        return _reading_order([record[:4] for record in records])
+
+    groups: Dict[int, List[int]] = {index: [] for index in range(len(core_records))}
+    for record_index, record in enumerate(records):
+        if record[4] >= core_area_threshold:
+            continue
+        box = record[:4]
+        distances = [_box_gap(box, core[:4]) for core in core_records]
+        nearest = int(np.argmin(distances))
+        core_top, core_bottom, core_left, core_right, _ = core_records[nearest]
+        core_width = core_right - core_left
+        core_height = core_bottom - core_top
+        max_gap = max(8.0, attach_gap_ratio * min(core_width, core_height))
+        if distances[nearest] <= max_gap:
+            groups[nearest].append(record_index)
+
+    grouped_boxes: List[Tuple[int, int, int, int]] = []
+    for core_index, core in enumerate(core_records):
+        top, bottom, left, right, _ = core
+        for record_index in groups[core_index]:
+            accent = records[record_index]
+            top = min(top, accent[0])
+            bottom = max(bottom, accent[1])
+            left = min(left, accent[2])
+            right = max(right, accent[3])
+        grouped_boxes.append((top, bottom, left, right))
+
+    return _reading_order(grouped_boxes)
 
 
 def _fill_transparent_rgb(rgb: np.ndarray, visible: np.ndarray) -> np.ndarray:
@@ -141,6 +256,18 @@ def _fit_texture(rgba: np.ndarray, size: int) -> np.ndarray:
     return canvas
 
 
+def _trim_transparent_edges(rgba: np.ndarray) -> np.ndarray:
+    """Remove fully transparent outer rows and columns before fitting."""
+    if rgba.ndim != 3 or rgba.shape[2] != 4:
+        return rgba
+    visible = rgba[..., 3] > 0
+    if not visible.any():
+        return rgba
+    rows = np.flatnonzero(visible.any(axis=1))
+    columns = np.flatnonzero(visible.any(axis=0))
+    return rgba[rows[0]:rows[-1] + 1, columns[0]:columns[-1] + 1]
+
+
 def process_sprite_sheet(
     image_rgba: np.ndarray,
     target_size: int = 16,
@@ -169,7 +296,7 @@ def process_sprite_sheet(
 
     rgba = _as_uint8_rgba(image_rgba)
     alpha = rgba[..., 3]
-    boxes = _component_bounds(alpha > alpha_threshold, int(min_component_area))
+    boxes = _group_component_bounds(alpha > alpha_threshold, int(min_component_area))
     if not boxes:
         return []
 
@@ -199,7 +326,7 @@ def process_sprite_sheet(
             pixel_rgba = np.asarray(pixel_rgba)
         if pixel_rgba.dtype != np.uint8:
             pixel_rgba = np.clip(np.rint(pixel_rgba), 0, 255).astype(np.uint8)
-        textures.append(_fit_texture(pixel_rgba, int(target_size)))
+        textures.append(_fit_texture(_trim_transparent_edges(pixel_rgba), int(target_size)))
 
     return textures
 

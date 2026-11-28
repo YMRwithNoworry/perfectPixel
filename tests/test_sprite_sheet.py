@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 from perfect_pixel import get_perfect_pixel, process_sprite_sheet
+from perfect_pixel.sprite_sheet import _group_component_bounds
 
 
 class ProcessSpriteSheetTests(unittest.TestCase):
@@ -57,6 +58,16 @@ class ProcessSpriteSheetTests(unittest.TestCase):
         sheet = np.zeros((5, 7, 4), dtype=np.uint8)
 
         self.assertEqual(process_sprite_sheet(sheet), [])
+
+    def test_groups_detached_accents_with_nearest_sprite_body(self):
+        mask = np.zeros((24, 60), dtype=bool)
+        mask[6:18, 5:17] = True
+        mask[3:5, 7:10] = True
+        mask[6:18, 40:52] = True
+
+        boxes = _group_component_bounds(mask, min_area=1)
+
+        self.assertEqual(boxes, [(3, 18, 5, 17), (6, 18, 40, 52)])
 
     def test_requires_rgba_image(self):
         with self.assertRaises(ValueError):

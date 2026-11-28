@@ -90,7 +90,7 @@ Try integrate it into your own projects!
 
 ## Transparent Sprite Sheets and 16×16 Textures
 
-Transparent RGBA sprite sheets can be split automatically at transparent gaps. Each detected sprite is cropped to its visible bounds, pixel-refined, then centered without distortion on a transparent 16×16 canvas. Tiny isolated components are ignored by default.
+Transparent RGBA sprite sheets can be split automatically at transparent gaps. Connected body components are grouped with nearby detached accents such as horns or particles, so one visual asset stays together. Each detected sprite is cropped to its visible bounds, pixel-refined, trimmed again after sampling, then centered without distortion on a transparent 16×16 canvas. Tiny isolated components are ignored by default.
 
 Install the optional PNG file support and run the command-line exporter:
 
